@@ -15,12 +15,12 @@ impl FrameHeader {
         let take = (self.buf.len() - self.len).min(data.len());
         self.buf[self.len..self.len + take].copy_from_slice(&data[..take]);
         let have = self.len + take;
-        if let Some((kind, a)) = varint::decode(&self.buf[..have]) {
-            if let Some((length, b)) = varint::decode(&self.buf[a..have]) {
-                let used = a + b - self.len;
-                self.len = 0;
-                return (used, Some((kind, length)));
-            }
+        if let Some((kind, a)) = varint::decode(&self.buf[..have])
+            && let Some((length, b)) = varint::decode(&self.buf[a..have])
+        {
+            let used = a + b - self.len;
+            self.len = 0;
+            return (used, Some((kind, length)));
         }
         self.len = have;
         (take, None)
