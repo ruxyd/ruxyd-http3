@@ -1,0 +1,16 @@
+[package]
+name = "ruxyd-http3"
+version = "0.1.0"
+license = "BSD-2-Clause"
+edition = "2024"
+rust-version = "1.88"
+description = "HTTP/3 server framing and static-table QPACK without I/O, for any QUIC implementation"
+authors = ["GeunHong Kim <geunhong.kim@ghkim.net>"]
+repository = "https://github.com/ruxyd/ruxyd-http3"
+documentation = "https://docs.rs/ruxyd-http3"
+readme = "README.md"
+keywords = ["http3", "qpack", "sans-io", "protocol"]
+categories = ["network-programming", "parser-implementations"]
+include = ["src/**", "examples/**", "README.md", "LICENSE"]
+
+[dependencies]
