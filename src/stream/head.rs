@@ -331,3 +331,23 @@ impl Head {
         self.fields().find(|(n, _)| *n == name).map(|(_, v)| v)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_control_character_is_found_wherever_it_is() {
+        for length in 0..40 {
+            let clean = vec![b'a'; length];
+            assert!(valid_value(&clean));
+            for at in 0..length {
+                for (byte, valid) in [(0u8, false), (0x1f, false), (0x7f, false), (0x80, true)] {
+                    let mut value = clean.clone();
+                    value[at] = byte;
+                    assert_eq!(valid_value(&value), valid, "{byte} {at}/{length}");
+                }
+            }
+        }
+    }
+}
