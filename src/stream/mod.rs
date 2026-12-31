@@ -68,6 +68,15 @@ fn request_stream_frame(kind: u64) -> Result<(), RequestError> {
     Err(conn(code::H3_FRAME_UNEXPECTED, reason).into())
 }
 
+/// RFC 9114 §4.2 applies to every field section. The exception for TE
+/// with value "trailers" applies only in a request head.
+fn connection_specific(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"connection" | b"keep-alive" | b"proxy-connection" | b"transfer-encoding" | b"upgrade"
+    )
+}
+
 fn is_tchar_lower(b: u8) -> bool {
     matches!(b,
         b'a'..=b'z' | b'0'..=b'9' | b'!' | b'#' | b'$' | b'%' | b'&' | b'\'' | b'*'

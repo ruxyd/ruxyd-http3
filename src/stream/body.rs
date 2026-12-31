@@ -144,9 +144,11 @@ impl BodyStream {
                     let mut out = Vec::with_capacity(fields.len());
                     self.trailer_sensitive.clear();
                     for (i, (name, value)) in fields.iter().enumerate() {
-                        // Pseudo-headers are not allowed in trailers.
+                        // Trailers cannot change routing, framing or connection state.
                         if name.is_empty()
                             || !name.iter().all(|&b| is_tchar_lower(b))
+                            || connection_specific(name)
+                            || matches!(name, b"te" | b"host" | b"content-length")
                             || !valid_value(value)
                         {
                             return Err(RequestError::Malformed("invalid trailer field"));

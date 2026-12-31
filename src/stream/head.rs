@@ -201,9 +201,10 @@ impl Head {
             if name.is_empty() || !name.iter().all(|&b| is_tchar_lower(b)) {
                 return Err(Malformed("invalid field name"));
             }
+            if connection_specific(name) {
+                return Err(Malformed("connection-specific field"));
+            }
             match name {
-                b"connection" | b"keep-alive" | b"proxy-connection" | b"transfer-encoding"
-                | b"upgrade" => return Err(Malformed("connection-specific field")),
                 // TE's `trailers` ABNF token is case-insensitive (RFC 9110
                 // §10.1.4 and RFC 5234 §2.3), unlike QPACK field names.
                 b"te" if !value.eq_ignore_ascii_case(b"trailers") => {
