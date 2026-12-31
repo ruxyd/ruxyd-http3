@@ -355,10 +355,16 @@ pub fn named(out: &mut Vec<u8>, first: usize, value: &[u8]) {
 
 /// `:status` as a static reference where the table has the code.
 pub fn status(out: &mut Vec<u8>, status: u16) {
-    const STATUS: usize = name_index(b":status").unwrap();
-    if let Some(index) = lookup::status(status) {
-        return indexed(out, index);
+    match lookup::status(status) {
+        Some(index) => indexed(out, index),
+        None => other_status(out, status),
     }
+}
+
+/// Apart, so that the usual codes do not pay for its stack frame.
+#[inline(never)]
+fn other_status(out: &mut Vec<u8>, status: u16) {
+    const STATUS: usize = name_index(b":status").unwrap();
     let status = status.min(999);
     let digit = |power| b'0' + (status / power % 10) as u8;
     name_ref(out, STATUS, &[digit(100), digit(10), digit(1)]);
