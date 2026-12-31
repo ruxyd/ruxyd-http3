@@ -278,3 +278,18 @@ fn invalid_priority_update_does_not_replace_the_previous_signal() {
         }]
     );
 }
+
+#[test]
+fn a_frame_without_a_payload_is_complete_with_its_header() {
+    let mut events = Vec::new();
+    let mut control = ControlStream::new(Limits::default());
+    control
+        .feed(&[SETTINGS as u8, 0], false, &mut events)
+        .unwrap();
+    assert_eq!(events, [ControlEvent::Settings(Settings::default())]);
+    // A GOAWAY needs an identifier: this error does not wait for more input.
+    let error = control
+        .feed(&[GOAWAY as u8, 0], false, &mut events)
+        .unwrap_err();
+    assert_eq!(error.code, code::H3_FRAME_ERROR);
+}

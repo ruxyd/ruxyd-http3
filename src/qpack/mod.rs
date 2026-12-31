@@ -73,15 +73,11 @@ impl Fields {
         self.lines.clear();
     }
 
-    /// Combines repeated lines at their first position after the decoder's
-    /// raw field count/size checks. The delimiter cannot grow the arena:
-    /// every removed field name is at least as long as its replacement.
-    pub(crate) fn combine(&mut self, name: &[u8], delimiter: &[u8]) {
+    /// Combines the `count` lines of a name at the first one's position,
+    /// after the decoder's raw field count/size checks. The delimiter cannot
+    /// grow the arena: every removed field name is at least as long.
+    pub(crate) fn combine(&mut self, name: &[u8], count: usize, delimiter: &[u8]) {
         assert!(delimiter.len() <= name.len());
-        let count = self.iter().filter(|(n, _)| *n == name).count();
-        if count <= 1 {
-            return;
-        }
         let source = std::mem::take(self);
         self.buf = Vec::with_capacity(source.buf.len());
         self.lines = Vec::with_capacity(source.len() - count + 1);
@@ -342,51 +338,35 @@ pub fn literal_sensitive(out: &mut Vec<u8>, name: &[u8], value: &[u8], sensitive
 
 /// Encodes one field line, using the static table where it matches.
 pub fn field(out: &mut Vec<u8>, name: &[u8], value: &[u8]) {
-    let mut by_name = None;
-    for (i, (n, v)) in STATIC.iter().enumerate() {
-        if *n == name {
-            if *v == value {
-                return indexed(out, i);
-            }
-            by_name.get_or_insert(i);
-        }
-    }
-    match by_name {
-        Some(i) => name_ref(out, i, value),
+    match name_index(name) {
+        Some(first) => named(out, first, value),
         None => literal(out, name, value),
+    }
+}
+
+/// [`field`] for the name of the static entry `first`, which [`name_index`]
+/// has found: an indexed line where the table also has the value.
+pub fn named(out: &mut Vec<u8>, first: usize, value: &[u8]) {
+    match lookup::exact(first, value) {
+        Some(index) => indexed(out, index),
+        None => name_ref(out, first, value),
     }
 }
 
 /// `:status` as a static reference where the table has the code.
 pub fn status(out: &mut Vec<u8>, status: u16) {
-    let index = match status {
-        103 => 24,
-        200 => 25,
-        304 => 26,
-        404 => 27,
-        503 => 28,
-        100 => 63,
-        204 => 64,
-        206 => 65,
-        302 => 66,
-        400 => 67,
-        403 => 68,
-        421 => 69,
-        425 => 70,
-        500 => 71,
-        _ => {
-            let mut digits = [0u8; 3];
-            let s = status.min(999);
-            digits[0] = b'0' + (s / 100) as u8;
-            digits[1] = b'0' + (s / 10 % 10) as u8;
-            digits[2] = b'0' + (s % 10) as u8;
-            return name_ref(out, 24, &digits);
-        }
-    };
-    indexed(out, index);
+    const STATUS: usize = name_index(b":status").unwrap();
+    if let Some(index) = lookup::status(status) {
+        return indexed(out, index);
+    }
+    let status = status.min(999);
+    let digit = |power| b'0' + (status / power % 10) as u8;
+    name_ref(out, STATUS, &[digit(100), digit(10), digit(1)]);
 }
 
+mod lookup;
 mod static_table;
+pub use lookup::name_index;
 pub use static_table::*;
 
 #[cfg(test)]

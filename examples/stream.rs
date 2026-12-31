@@ -34,19 +34,7 @@ fn main() {
             at += used;
             if let Some(head) = head {
                 assert_eq!(head.method(), b"POST");
-                for (name, value) in head.fields() {
-                    if name == b"content-length" {
-                        // This example chooses to reject every duplicate.
-                        assert!(declared_length.is_none(), "duplicate Content-Length");
-                        assert!(!value.is_empty() && value.iter().all(u8::is_ascii_digit));
-                        declared_length = Some(
-                            std::str::from_utf8(value)
-                                .unwrap()
-                                .parse::<u64>()
-                                .expect("bounded decimal Content-Length"),
-                        );
-                    }
-                }
+                declared_length = head.content_length();
                 head_complete = true;
             }
         }

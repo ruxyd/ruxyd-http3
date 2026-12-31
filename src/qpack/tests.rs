@@ -287,3 +287,49 @@ fn dynamic_references_are_never_taken_for_static_ones() {
         "required insert count"
     );
 }
+
+/// [`field`] with nothing prepared: the first entry with both, or else the
+/// first with the name.
+fn searched(name: &[u8], value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let with_name = STATIC.iter().position(|entry| entry.0 == name);
+    match (STATIC.iter().position(|e| *e == (name, value)), with_name) {
+        (Some(index), _) => indexed(&mut out, index),
+        (None, Some(index)) => name_ref(&mut out, index, value),
+        (None, None) => literal(&mut out, name, value),
+    }
+    out
+}
+
+#[test]
+fn a_field_uses_the_entry_a_search_of_the_table_finds() {
+    let changed = STATIC.iter().flat_map(|(name, _)| {
+        let shorter = name[..name.len() - 1].to_vec();
+        let mut other = name.to_vec();
+        *other.last_mut().unwrap() ^= 1;
+        [shorter, other, [name, &b"x"[..]].concat()]
+    });
+    let names: Vec<Vec<u8>> = STATIC
+        .iter()
+        .map(|entry| entry.0.to_vec())
+        .chain(changed)
+        .collect();
+    let values = STATIC.iter().map(|entry| entry.1).chain([&b"other"[..]]);
+    for name in names.iter().chain([&Vec::new(), &vec![b'a'; 300]]) {
+        assert_eq!(
+            name_index(name),
+            STATIC.iter().position(|entry| entry.0 == name)
+        );
+        for value in values.clone() {
+            let mut out = Vec::new();
+            field(&mut out, name, value);
+            assert_eq!(out, searched(name, value), "{name:?}: {value:?}");
+        }
+    }
+    for code in 0..=1100u16 {
+        let mut out = Vec::new();
+        status(&mut out, code);
+        let digits = format!("{:03}", code.min(999));
+        assert_eq!(out, searched(b":status", digits.as_bytes()), "{code}");
+    }
+}

@@ -9,6 +9,8 @@ use crate::qpack::{self, DecodeError, Fields};
 
 use crate::{ConnectionError, Limits, code, varint};
 
+use std::borrow::Cow;
+
 const DATA: u64 = 0x00;
 
 const HEADERS: u64 = 0x01;
@@ -82,8 +84,42 @@ fn is_token(value: &[u8]) -> bool {
 #[derive(Debug)]
 enum ControlState {
     Header(FrameHeader),
-    Payload(u64, Vec<u8>, usize),
+    Payload(u64, Payload),
     Skip(u64),
+}
+
+/// The payload of a frame that is read whole. It is copied only when it
+/// arrives in several parts.
+#[derive(Debug)]
+struct Payload {
+    /// What came before the current input.
+    parts: Vec<u8>,
+    length: usize,
+}
+
+impl Payload {
+    /// `None` for a length over the limit.
+    fn new(length: u64, limit: u64) -> Option<Self> {
+        let length = buffered_len(length, limit)?;
+        let parts = Vec::new();
+        Some(Self { parts, length })
+    }
+
+    /// Takes the next bytes of the payload from the front of `data`; the
+    /// whole payload once it is there.
+    fn take<'a>(&mut self, data: &mut &'a [u8]) -> Option<Cow<'a, [u8]>> {
+        let missing = self.length - self.parts.len();
+        let (part, rest) = data.split_at(missing.min(data.len()));
+        *data = rest;
+        if part.len() == self.length {
+            return Some(part.into());
+        }
+        if self.parts.is_empty() {
+            self.parts.reserve_exact(self.length);
+        }
+        self.parts.extend_from_slice(part);
+        (part.len() == missing).then(|| std::mem::take(&mut self.parts).into())
+    }
 }
 
 /// A HEADERS frame whose field section is encoded in place, behind room for

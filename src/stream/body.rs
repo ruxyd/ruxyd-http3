@@ -18,7 +18,7 @@ pub(super) enum BodyState {
     Header(FrameHeader),
     Data(u64),
     Skip(u64),
-    Trailers(Vec<u8>, usize),
+    Trailers(Payload),
 }
 
 /// The request stream after its HEADERS frame (RFC 9114 section 4.1):
@@ -96,11 +96,10 @@ impl BodyStream {
                             }
                             BodyState::Data(length)
                         }
-                        HEADERS => {
-                            let length = buffered_len(length, self.limits.max_headers_frame)
-                                .ok_or(RequestError::TooLarge)?;
-                            BodyState::Trailers(Vec::with_capacity(length), length)
-                        }
+                        HEADERS => BodyState::Trailers(
+                            Payload::new(length, self.limits.max_headers_frame)
+                                .ok_or(RequestError::TooLarge)?,
+                        ),
                         _ => {
                             budget.no_progress()?;
                             BodyState::Skip(length)
@@ -131,22 +130,17 @@ impl BodyStream {
                     }
                     self.state = BodyState::Header(FrameHeader::default());
                 }
-                BodyState::Trailers(buf, length) => {
-                    let n = (*length - buf.len()).min(rest.len());
-                    buf.extend_from_slice(&rest[..n]);
-                    used += n;
-                    if buf.len() < *length {
+                BodyState::Trailers(payload) => {
+                    let mut rest = rest;
+                    let block = payload.take(&mut rest);
+                    used = data.len() - rest.len();
+                    let Some(block) = block else {
                         return Ok((used, BodyEvent::More));
-                    }
-                    let block = std::mem::take(buf);
+                    };
                     self.state = BodyState::Header(FrameHeader::default());
                     self.trailers = true;
                     let mut fields = Fields::default();
-                    match qpack::decode(&block, &self.limits, &mut fields) {
-                        Ok(()) => {}
-                        Err(DecodeError::TooLarge) => return Err(RequestError::TooLarge),
-                        Err(DecodeError::Connection(e)) => return Err(e.into()),
-                    }
+                    qpack::decode(&block, &self.limits, &mut fields)?;
                     let mut out = Vec::with_capacity(fields.len());
                     self.trailer_sensitive.clear();
                     for (i, (name, value)) in fields.iter().enumerate() {

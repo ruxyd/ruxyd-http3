@@ -47,13 +47,21 @@ impl From<ConnectionError> for RequestError {
     }
 }
 
+impl From<DecodeError> for RequestError {
+    fn from(error: DecodeError) -> Self {
+        match error {
+            DecodeError::Connection(error) => Self::Connection(error),
+            DecodeError::TooLarge => Self::TooLarge,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(super) enum RequestState {
     Header(FrameHeader),
     /// Unknown frame before HEADERS: bytes left to skip.
     Skip(u64),
-    /// HEADERS payload being collected.
-    Headers(Vec<u8>, usize),
+    Headers(Payload),
     Done,
 }
 
@@ -130,12 +138,12 @@ impl RequestStream {
                     request_stream_frame(kind)?;
                     self.state = match kind {
                         HEADERS => {
-                            let Some(length) = buffered_len(length, self.limits.max_headers_frame)
+                            let Some(payload) = Payload::new(length, self.limits.max_headers_frame)
                             else {
                                 self.state = RequestState::Done;
                                 return Err(RequestError::TooLarge);
                             };
-                            RequestState::Headers(Vec::with_capacity(length), length)
+                            RequestState::Headers(payload)
                         }
                         DATA => {
                             return Err(
@@ -162,28 +170,20 @@ impl RequestStream {
                         };
                     }
                 }
-                RequestState::Headers(buf, length) => {
-                    let n = (*length - buf.len()).min(data.len());
-                    buf.extend_from_slice(&data[..n]);
-                    let rest = data.len() - n;
-                    if buf.len() < *length {
+                RequestState::Headers(payload) => {
+                    let Some(block) = payload.take(&mut data) else {
                         return if fin {
                             Err(conn(code::H3_FRAME_ERROR, "truncated HEADERS frame").into())
                         } else {
                             Ok((total, None))
                         };
-                    }
-                    let block = std::mem::take(buf);
+                    };
                     self.state = RequestState::Done;
                     let mut fields = Fields::default();
-                    match qpack::decode(&block, &self.limits, &mut fields) {
-                        Ok(()) => {}
-                        Err(DecodeError::TooLarge) => return Err(RequestError::TooLarge),
-                        Err(DecodeError::Connection(e)) => return Err(e.into()),
-                    }
+                    qpack::decode(&block, &self.limits, &mut fields)?;
                     let head = Head::validate(fields, self.limits.browser_targets)?;
                     budget.progress();
-                    return Ok((total - rest, Some(head)));
+                    return Ok((total - data.len(), Some(head)));
                 }
             }
         }

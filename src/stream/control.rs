@@ -104,9 +104,12 @@ impl ControlStream {
         events: &mut Vec<ControlEvent>,
         budget: &mut crate::NoProgressBudget,
     ) -> Result<(), ConnectionError> {
-        while !data.is_empty() {
+        loop {
             match &mut self.state {
                 ControlState::Header(header) => {
+                    if data.is_empty() {
+                        break;
+                    }
                     let (used, frame) = header.feed(data);
                     data = &data[used..];
                     let Some((kind, length)) = frame else {
@@ -130,11 +133,11 @@ impl ControlStream {
                         | MAX_PUSH_ID
                         | CANCEL_PUSH
                         | PRIORITY_UPDATE_REQUEST
-                        | PRIORITY_UPDATE_PUSH => {
-                            let length = buffered_len(length, self.limits.max_control_frame)
-                                .ok_or(conn(code::H3_EXCESSIVE_LOAD, "control frame too large"))?;
-                            ControlState::Payload(kind, Vec::with_capacity(length), length)
-                        }
+                        | PRIORITY_UPDATE_PUSH => ControlState::Payload(
+                            kind,
+                            Payload::new(length, self.limits.max_control_frame)
+                                .ok_or(conn(code::H3_EXCESSIVE_LOAD, "control frame too large"))?,
+                        ),
                         DATA | HEADERS | PUSH_PROMISE => {
                             return Err(conn(
                                 code::H3_FRAME_UNEXPECTED,
@@ -146,34 +149,26 @@ impl ControlStream {
                         }
                         _ => ControlState::Skip(length),
                     };
-                    if let ControlState::Payload(kind, _, 0) = self.state {
-                        self.frame(kind, &[], events)?;
-                        if kind == SETTINGS {
-                            budget.progress();
-                        }
-                        self.state = ControlState::Header(FrameHeader::default());
-                    }
                 }
                 ControlState::Skip(left) => {
                     let n = (*left).min(data.len() as u64);
                     *left -= n;
                     data = &data[n as usize..];
-                    if *left == 0 {
-                        self.state = ControlState::Header(FrameHeader::default());
+                    if *left != 0 {
+                        break;
                     }
+                    self.state = ControlState::Header(FrameHeader::default());
                 }
-                ControlState::Payload(kind, buf, length) => {
-                    let n = (*length - buf.len()).min(data.len());
-                    buf.extend_from_slice(&data[..n]);
-                    data = &data[n..];
-                    if buf.len() == *length {
-                        let (kind, payload) = (*kind, std::mem::take(buf));
-                        self.frame(kind, &payload, events)?;
-                        if kind == SETTINGS {
-                            budget.progress();
-                        }
-                        self.state = ControlState::Header(FrameHeader::default());
+                ControlState::Payload(kind, payload) => {
+                    let kind = *kind;
+                    let Some(payload) = payload.take(&mut data) else {
+                        break;
+                    };
+                    self.frame(kind, &payload, events)?;
+                    if kind == SETTINGS {
+                        budget.progress();
                     }
+                    self.state = ControlState::Header(FrameHeader::default());
                 }
             }
         }

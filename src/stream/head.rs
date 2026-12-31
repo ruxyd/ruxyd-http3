@@ -3,8 +3,8 @@ use super::*;
 
 /// A request head with field syntax and request pseudo-fields checked.
 ///
-/// The caller validates semantic fields, including every Content-Length
-/// occurrence, origin policy and aggregate body length. [`Self::field`]
+/// The caller validates other semantic fields, origin policy and that the
+/// content has its declared length ([`Self::content_length`]). [`Self::field`]
 /// returns only the first occurrence; use [`Self::fields`] for duplicates.
 #[derive(Debug)]
 pub struct Head {
@@ -15,6 +15,7 @@ pub struct Head {
     pub(super) path: Option<usize>,
     /// Index of the first regular (non-pseudo) field.
     pub(super) regular: usize,
+    content_length: Option<u64>,
 }
 
 /// RFC 9110 field-value: no CTLs but HTAB, no leading or trailing
@@ -145,6 +146,15 @@ fn uri_bytes(mut value: &[u8], extra: impl Fn(u8) -> bool) -> bool {
     true
 }
 
+/// One or more digits (RFC 9110 section 8.6) whose value fits.
+fn decimal(value: &[u8]) -> Option<u64> {
+    let digits = value.iter().try_fold(0u64, |n, &b| {
+        let digit = b.is_ascii_digit().then(|| u64::from(b - b'0'))?;
+        n.checked_mul(10)?.checked_add(digit)
+    });
+    digits.filter(|_| !value.is_empty())
+}
+
 fn valid_scheme(value: &[u8]) -> bool {
     value.first().is_some_and(u8::is_ascii_alphabetic)
         && value
@@ -164,7 +174,8 @@ impl Head {
         let mut path = None;
         let mut regular = None;
         let mut host = None;
-        let mut content_length = false;
+        let mut content_length = None;
+        let mut cookies = 0;
         for i in 0..fields.len() {
             let (name, value) = fields.get(i);
             if !valid_value(value) {
@@ -202,22 +213,12 @@ impl Head {
                     return Err(Malformed("duplicate host"));
                 }
                 b"content-length" => {
-                    if content_length
-                        || value.is_empty()
-                        || value
-                            .iter()
-                            .try_fold(0u64, |n, &b| {
-                                if !b.is_ascii_digit() {
-                                    return None;
-                                }
-                                n.checked_mul(10)?.checked_add(u64::from(b - b'0'))
-                            })
-                            .is_none()
-                    {
-                        return Err(Malformed("invalid content-length"));
+                    let length = decimal(value).ok_or(Malformed("invalid content-length"))?;
+                    if content_length.replace(length).is_some() {
+                        return Err(Malformed("duplicate content-length"));
                     }
-                    content_length = true;
                 }
+                b"cookie" => cookies += 1,
                 _ => {}
             }
         }
@@ -279,9 +280,12 @@ impl Head {
         // RFC 9114 section 4.2.1: generic HTTP applications (including
         // routing hooks) see one Cookie field. Count and byte limits were
         // already enforced on every original field, before combining.
-        fields.combine(b"cookie", b"; ");
+        if cookies > 1 {
+            fields.combine(b"cookie", cookies, b"; ");
+        }
         Ok(Self {
             regular: regular.unwrap_or(fields.len()),
+            content_length,
             fields,
             method,
             scheme,
@@ -305,6 +309,12 @@ impl Head {
     /// Request target (path and query); `None` only for CONNECT.
     pub fn path(&self) -> Option<&[u8]> {
         self.path.map(|i| self.fields.get(i).1)
+    }
+
+    /// The value of Content-Length. A second line, a list or anything but
+    /// digits that fit is malformed, so there is no other declared length.
+    pub fn content_length(&self) -> Option<u64> {
+        self.content_length
     }
 
     /// Regular fields (no pseudo-headers), in order.

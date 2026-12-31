@@ -79,8 +79,8 @@ the brackets in `?a[]=1`. By default such a request is malformed. Set
   per connection. `ControlStream` checks GOAWAY, MAX_PUSH_ID and CANCEL_PUSH.
 - Connection and stream counts, flow control, deadlines and total memory. Empty and bound
   the event vector you pass to `ControlStream::feed`.
-- That the content matches `content-length`, and its total size. The parser has already
-  refused invalid and repeated lengths.
+- That the content matches `Head::content_length`, and its total size. The parser has
+  already refused invalid and repeated lengths.
 - Certificate scope, the scheme and the meaning of responses.
 - Valid lowercase names, values and status for the encoding helpers, the peer's field
   section limit, and lengths up to `varint::MAX`. A server's GOAWAY ID is a multiple of 4

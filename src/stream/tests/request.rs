@@ -407,3 +407,65 @@ fn te_trailers_keeps_its_case_insensitive_abnf_value_and_no_other_coding() {
         ));
     }
 }
+
+#[test]
+fn the_declared_length_is_one_decimal_number() {
+    let length = |fields: &[(&'static str, &'static str)]| {
+        let result = parse(&headers_frame(&with(fields)), false);
+        result.map(|head| head.unwrap().content_length())
+    };
+    assert_eq!(length(&[]).unwrap(), None);
+    for (value, expected) in [("0", 0), ("007", 7), ("18446744073709551615", u64::MAX)] {
+        assert_eq!(
+            length(&[("content-length", value)]).unwrap(),
+            Some(expected)
+        );
+    }
+    for value in [
+        "",
+        "+1",
+        "-1",
+        "1a",
+        "1 2",
+        "5, 5",
+        "0x5",
+        "18446744073709551616",
+    ] {
+        let result = length(&[("content-length", value)]);
+        assert!(matches!(result, Err(RequestError::Malformed(_))), "{value}");
+    }
+    for second in ["5", "6"] {
+        let result = length(&[("content-length", "5"), ("content-length", second)]);
+        assert!(
+            matches!(result, Err(RequestError::Malformed(_))),
+            "{second}"
+        );
+    }
+}
+
+#[test]
+fn a_payload_is_copied_only_when_it_comes_in_parts() {
+    let input = b"payload and more";
+    for split in 0..=7 {
+        let mut payload = Payload::new(7, 7).unwrap();
+        let mut first = &input[..split];
+        let whole = payload.take(&mut first);
+        assert!(first.is_empty());
+        if split == 7 {
+            assert!(matches!(whole, Some(Cow::Borrowed(b"payload"))));
+            continue;
+        }
+        assert_eq!(whole, None);
+        let mut second = &input[split..];
+        let whole = payload.take(&mut second).unwrap();
+        assert_eq!(&*whole, b"payload");
+        assert_eq!(matches!(whole, Cow::Borrowed(_)), split == 0);
+        assert_eq!(second, b" and more");
+    }
+    let mut empty = Payload::new(0, 0).unwrap();
+    assert!(matches!(
+        empty.take(&mut &b"next"[..]),
+        Some(Cow::Borrowed(b""))
+    ));
+    assert!(Payload::new(8, 7).is_none());
+}
