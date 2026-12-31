@@ -1,5 +1,6 @@
 //! Unidirectional streams: their type prefix and the QPACK streams.
 use super::*;
+use crate::qpack::prefixed;
 
 /// Kinds of peer-initiated unidirectional streams (section 6.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,28 +149,5 @@ impl QpackStream {
             return Err(conn(code::H3_CLOSED_CRITICAL_STREAM, closed));
         }
         Ok(())
-    }
-}
-
-/// Prefixed integer (RFC 7541 section 5.1); `None` if incomplete.
-pub(super) fn prefixed(buf: &[u8], pos: usize, prefix: u8) -> Option<(u64, usize)> {
-    let mask = ((1u16 << prefix) - 1) as u8;
-    let mut value = u64::from(buf[pos] & mask);
-    let mut pos = pos + 1;
-    if value < u64::from(mask) {
-        return Some((value, pos));
-    }
-    let mut shift = 0;
-    loop {
-        let b = *buf.get(pos)?;
-        pos += 1;
-        if shift > 56 {
-            return Some((u64::MAX, pos));
-        }
-        value += u64::from(b & 0x7f) << shift;
-        shift += 7;
-        if b & 0x80 == 0 {
-            return Some((value, pos));
-        }
     }
 }

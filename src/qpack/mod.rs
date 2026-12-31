@@ -118,27 +118,38 @@ impl Fields {
     }
 }
 
-/// N-bit prefixed integer (RFC 7541 section 5.1) at `buf[pos]`.
-fn int(buf: &[u8], pos: usize, prefix: u8) -> Result<(u64, usize), DecodeError> {
+/// More than any integer means here: one too long to decode.
+const HUGE: u64 = u64::MAX;
+
+/// N-bit prefixed integer (RFC 7541 section 5.1) at `buf[pos]`; `None` if it
+/// is incomplete, and [`HUGE`] if it is too long.
+pub(crate) fn prefixed(buf: &[u8], pos: usize, prefix: u8) -> Option<(u64, usize)> {
     let mask = ((1u16 << prefix) - 1) as u8;
-    let mut value = u64::from(*buf.get(pos).ok_or(FAILED)? & mask);
+    let mut value = u64::from(*buf.get(pos)? & mask);
     let mut pos = pos + 1;
     if value < u64::from(mask) {
-        return Ok((value, pos));
+        return Some((value, pos));
     }
-    let mut shift = 0u32;
+    let mut shift = 0;
     loop {
-        let b = *buf.get(pos).ok_or(FAILED)?;
+        let b = *buf.get(pos)?;
         pos += 1;
         if shift > 56 {
-            return Err(FAILED);
+            return Some((HUGE, pos));
         }
         value += u64::from(b & 0x7f) << shift;
         shift += 7;
         if b & 0x80 == 0 {
-            return Ok((value, pos));
+            return Some((value, pos));
         }
     }
+}
+
+/// An integer of a field section, which is there as a whole.
+fn int(buf: &[u8], pos: usize, prefix: u8) -> Result<(u64, usize), DecodeError> {
+    prefixed(buf, pos, prefix)
+        .filter(|&(value, _)| value != HUGE)
+        .ok_or(FAILED)
 }
 
 /// String literal whose Huffman flag is bit `prefix` of the first byte and
