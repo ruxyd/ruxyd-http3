@@ -155,7 +155,7 @@ impl HeadersFrame {
         Self { wire }
     }
 
-    /// Where [`qpack`](crate::qpack) encoders append.
+    /// Where [`qpack`] encoders append.
     pub fn section(&mut self) -> &mut Vec<u8> {
         &mut self.wire
     }
