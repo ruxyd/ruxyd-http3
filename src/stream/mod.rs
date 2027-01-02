@@ -155,14 +155,20 @@ impl HeadersFrame {
         Self { wire }
     }
 
-    /// Where [`qpack`] encoders append.
+    /// Where [`qpack`] encoders append. What is there already has to stay: it
+    /// is the room for the frame header, which [`Self::finish`] fills in.
     pub fn section(&mut self) -> &mut Vec<u8> {
         &mut self.wire
     }
 
     /// The complete frame.
+    ///
+    /// # Panics
+    ///
+    /// If [`Self::section`] was made shorter than it came.
     pub fn finish(mut self) -> Vec<u8> {
-        let length = (self.wire.len() - Self::HEADER) as u64;
+        let length = self.wire.len().checked_sub(Self::HEADER);
+        let length = length.expect("the room for the frame header") as u64;
         let (bytes, used) = (varint::to_bytes(length), varint::len(length));
         if used == Self::LENGTH {
             self.wire[1..Self::HEADER].copy_from_slice(&bytes[..used]);

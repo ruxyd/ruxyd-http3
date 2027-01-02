@@ -8,11 +8,11 @@ const GREASE_SETTING: u64 = 0x21;
 /// The server's control stream preamble: stream type and SETTINGS
 /// advertising the field section limit (QPACK capacity and blocked streams
 /// stay at their default of 0).
-/// `limits.max_field_section` must not exceed [`varint::MAX`].
+/// A `limits.max_field_section` above [`varint::MAX`] is announced as that.
 pub fn encode_settings(limits: &Limits) -> Vec<u8> {
     let mut payload = Vec::new();
     varint::encode(0x06, &mut payload);
-    varint::encode(limits.max_field_section, &mut payload);
+    varint::encode(limits.max_field_section.min(varint::MAX), &mut payload);
     varint::encode(GREASE_SETTING, &mut payload);
     varint::encode(0, &mut payload);
     let mut out = vec![0x00];
@@ -24,7 +24,11 @@ pub fn encode_settings(limits: &Limits) -> Vec<u8> {
 
 /// GOAWAY carrying the first request stream ID that will not be processed.
 /// The caller supplies a client-initiated bidirectional stream ID (multiple
-/// of four, at most [`varint::MAX`]) and enforces non-increasing GOAWAY IDs.
+/// of four) and enforces non-increasing GOAWAY IDs.
+///
+/// # Panics
+///
+/// If `stream_id` exceeds [`varint::MAX`].
 pub fn encode_goaway(stream_id: u64) -> Vec<u8> {
     let mut out = Vec::with_capacity(10);
     varint::encode(GOAWAY, &mut out);
@@ -34,7 +38,10 @@ pub fn encode_goaway(stream_id: u64) -> Vec<u8> {
 }
 
 /// DATA frame header for `length` payload bytes.
-/// `length` must not exceed [`varint::MAX`].
+///
+/// # Panics
+///
+/// If `length` exceeds [`varint::MAX`].
 pub fn data_frame_header(length: u64) -> ([u8; 9], usize) {
     const { assert!(DATA < 64, "the frame type takes one byte") };
     let mut out = [0u8; 9];

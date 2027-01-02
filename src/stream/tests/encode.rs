@@ -25,3 +25,20 @@ fn server_frames() {
         vec![0x00, 0x04, 0x07, 0x06, 0x80, 0x00, 0x80, 0x00, 0x21, 0]
     );
 }
+
+#[test]
+fn a_field_section_limit_beyond_any_integer_is_announced_as_the_largest() {
+    let limits = Limits {
+        max_field_section: u64::MAX,
+        ..Limits::default()
+    };
+    let mut events = Vec::new();
+    ControlStream::new(Limits::default())
+        .feed(&encode_settings(&limits)[1..], false, &mut events)
+        .unwrap();
+    assert!(
+        matches!(events[..], [ControlEvent::Settings(settings)]
+            if settings.max_field_section_size == Some(varint::MAX)),
+        "{events:?}"
+    );
+}

@@ -35,8 +35,8 @@ pub use stream::{
 };
 
 /// R4/R7: at most this many consecutive frames or unknown stream types
-/// may consume work without starting a request, delivering content,
-/// ending a stream, or changing negotiated settings.
+/// may consume work without starting a request, ending a stream, or
+/// changing negotiated settings. Each octet of content makes up for one.
 pub const MAX_NO_PROGRESS_FRAMES: usize = 1_024;
 
 /// Connection-wide work bound. Glue passes one instance to every parser;
@@ -47,8 +47,15 @@ pub struct NoProgressBudget {
 }
 
 impl NoProgressBudget {
+    /// A request or a stream came to its next part.
     pub fn progress(&mut self) {
         self.count = 0;
+    }
+
+    /// `octets` of content were delivered. They make up for as many frames, so
+    /// that one octet in between does not pay for a thousand.
+    pub fn delivered(&mut self, octets: usize) {
+        self.count = self.count.saturating_sub(octets);
     }
 
     pub fn no_progress(&mut self) -> Result<(), ConnectionError> {

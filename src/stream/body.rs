@@ -118,7 +118,7 @@ impl BodyStream {
                     if *left == 0 {
                         self.state = BodyState::Header(FrameHeader::default());
                     }
-                    budget.progress();
+                    budget.delivered(n);
                     return Ok((used + n, BodyEvent::Data(&rest[..n])));
                 }
                 BodyState::Skip(left) => {

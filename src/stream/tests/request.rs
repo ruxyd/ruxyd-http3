@@ -370,7 +370,8 @@ fn cookies_are_combined_before_generic_routing_and_keep_sensitive_property() {
     let mut wire = Vec::new();
     encode_headers(&b, &mut wire);
     let head = parse(&wire, true).unwrap().unwrap();
-    assert_eq!(head.field(b"cookie"), Some(b"; a=1".as_slice()));
+    // An empty line adds nothing.
+    assert_eq!(head.field(b"cookie"), Some(b"a=1".as_slice()));
     assert_eq!(
         head.fields().map(|(n, _)| n).collect::<Vec<_>>(),
         [b"x-first".as_slice(), b"cookie", b"x-between"]
@@ -381,6 +382,27 @@ fn cookies_are_combined_before_generic_routing_and_keep_sensitive_property() {
             .unwrap()
             .2
     );
+}
+
+/// Joined like the others, an empty line would leave a value that ends in
+/// white space: HTTP/2 calls it malformed (RFC 9113 section 8.2.1).
+#[test]
+fn empty_cookie_lines_add_nothing() {
+    for (lines, expected) in [
+        (&["a=1", ""][..], "a=1"),
+        (&["a=1", "", "", "b=2", ""], "a=1; b=2"),
+        (&["", ""], ""),
+    ] {
+        let fields: Vec<_> = lines.iter().map(|line| ("cookie", *line)).collect();
+        let head = parse(&headers_frame(&with(&fields)), true)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            head.field(b"cookie"),
+            Some(expected.as_bytes()),
+            "{lines:?}"
+        );
+    }
 }
 
 #[test]

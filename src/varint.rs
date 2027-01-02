@@ -19,9 +19,13 @@ pub fn decode(buf: &[u8]) -> Option<(u64, usize)> {
     Some((value, len))
 }
 
-/// Encoded length of `value` (which must not exceed [`MAX`]).
+/// Encoded length of `value`.
+///
+/// # Panics
+///
+/// If `value` exceeds [`MAX`]: its encoding would be another number.
 pub fn len(value: u64) -> usize {
-    debug_assert!(value <= MAX);
+    assert!(value <= MAX, "no QUIC integer has this value");
     match value {
         0..=63 => 1,
         64..=16383 => 2,
@@ -39,7 +43,10 @@ pub(crate) fn to_bytes(value: u64) -> [u8; 8] {
 }
 
 /// Appends the shortest encoding of `value`.
-/// The caller must ensure `value <= MAX`; this is only debug-asserted.
+///
+/// # Panics
+///
+/// If `value` exceeds [`MAX`].
 pub fn encode(value: u64, out: &mut Vec<u8>) {
     out.extend_from_slice(&to_bytes(value)[..len(value)]);
 }

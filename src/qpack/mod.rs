@@ -74,7 +74,8 @@ impl Fields {
     }
 
     /// Combines the `count` lines of a name at the first one's position,
-    /// after the decoder's raw field count/size checks. The delimiter cannot
+    /// after the decoder's raw field count/size checks. Empty lines add
+    /// nothing, not even a delimiter, so no value ends in white space. The delimiter cannot
     /// grow the arena: every removed field name is at least as long.
     pub(crate) fn combine(&mut self, name: &[u8], count: usize, delimiter: &[u8]) {
         assert!(delimiter.len() <= name.len());
@@ -93,13 +94,9 @@ impl Fields {
             let mut sensitive = source.is_sensitive(i);
             if n == name {
                 combined = true;
-                for (joined, (line, (_, value))) in source
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, (n, _))| *n == name)
-                    .enumerate()
+                for (line, (_, value)) in source.iter().enumerate().filter(|(_, (n, _))| *n == name)
                 {
-                    if joined > 0 {
+                    if !value.is_empty() && self.buf.len() > name_end {
                         self.buf.extend_from_slice(delimiter);
                     }
                     self.buf.extend_from_slice(value);

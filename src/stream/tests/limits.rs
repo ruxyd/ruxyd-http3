@@ -68,15 +68,18 @@ fn work_budget_is_shared_across_request_body_and_control_parsers() {
             .code,
         code::H3_EXCESSIVE_LOAD
     );
-    // Real content makes progress; framing bytes and empty DATA do not.
-    body.next_with_budget(&[DATA as u8, 1, b'x'], 1, &mut budget)
-        .unwrap();
-    body.next_with_budget(
-        &[DATA as u8, 0].repeat(crate::MAX_NO_PROGRESS_FRAMES),
-        1,
-        &mut budget,
-    )
-    .unwrap();
+    // Real content makes progress; framing bytes and empty DATA do not. Every
+    // octet pays for one such frame, and not for all there were.
+    for octets in [1, 20] {
+        let mut content = vec![DATA as u8, octets];
+        content.resize(content.len() + usize::from(octets), b'x');
+        body.next_with_budget(&content, usize::from(octets), &mut budget)
+            .unwrap();
+        // The refused frame above counts too.
+        let paid = usize::from(octets) - usize::from(octets == 1);
+        body.next_with_budget(&[DATA as u8, 0].repeat(paid), 1, &mut budget)
+            .unwrap();
+    }
     assert!(
         matches!(body.next_with_budget(&[DATA as u8, 0], 1, &mut budget), Err(RequestError::Connection(e)) if e.code == code::H3_EXCESSIVE_LOAD)
     );
